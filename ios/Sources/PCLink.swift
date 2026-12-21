@@ -56,14 +56,23 @@ final class PCLink: ObservableObject {
         enabled = store.bool(forKey: "pcEnabled")
     }
 
-    func startIfEnabled() { restart() }
+    func startIfEnabled() {
+        #if DEBUG
+        // Yalnızca derleme sunucusundaki uçtan uca deneme için.
+        if let code = ProcessInfo.processInfo.environment["JARVIS_KOD"] { _ = pair(code); return }
+        #endif
+        restart()
+    }
 
     func pair(_ code: String) -> Bool {
+        let code = code.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let new = Pairing(code: code), Keychain.write(code, to: .pairingCode) else { return false }
         pairing = new
         isPaired = true
-        store.set(Int(Date().timeIntervalSince1970), forKey: "pcLastSeen")
+        store.set(Int(Date().timeIntervalSince1970) - 60, forKey: "pcLastSeen")
         enabled = true
+        // Bilgisayar "iPhone eşleşti" yazabilsin.
+        Task { _ = try? await ping() }
         Task { _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) }
         return true
     }
@@ -84,6 +93,56 @@ final class PCLink: ObservableObject {
         request.httpMethod = "POST"
         request.httpBody = Data(body.utf8)
         Task { _ = try? await URLSession.shared.data(for: request) }
+    }
+
+    // MARK: Telefondan bilgisayara
+
+    func ping() async throws { _ = try await request(["tur": "yokla"], timeout: 15) }
+
+    /// İsteği bilgisayardaki Jarvis'e yaptırır, yanıtını döndürür.
+    func ask(_ text: String) async throws -> String {
+        try await request(["tur": "komut", "mesaj": String(text.prefix(1000))], timeout: 60)
+    }
+
+    private func request(_ content: JSON, timeout: Double) async throws -> String {
+        guard let pairing else { throw JarvisError("Bilgisayar eşleştirilmemiş. PC'deki karekodu okut.") }
+        let id = UUID().uuidString
+        let now = Int(Date().timeIntervalSince1970)
+        var payload = content
+        payload["id"] = id
+        payload["ts"] = now
+        guard let body = pairing.seal(payload),
+              let commandURL = URL(string: "https://ntfy.sh/\(pairing.topic)-komut"),
+              let replyURL = URL(string: "https://ntfy.sh/\(pairing.topic)-cevap/json?since=\(now - 10)") else {
+            throw JarvisError("İstek hazırlanamadı.")
+        }
+        var post = URLRequest(url: commandURL, timeoutInterval: 20)
+        post.httpMethod = "POST"
+        post.httpBody = Data(body.utf8)
+        let (_, response) = try await URLSession.shared.data(for: post)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+            throw JarvisError("Bilgisayara ileti gönderilemedi. Biraz sonra dene.")
+        }
+        return try await withThrowingTaskGroup(of: String.self) { group in
+            group.addTask {
+                let stream = URLRequest(url: replyURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
+                let (bytes, _) = try await URLSession.shared.bytes(for: stream)
+                for try await line in bytes.lines {
+                    guard let event = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? JSON,
+                          let text = event["message"] as? String, let reply = pairing.open(text),
+                          reply["tur"] as? String == "cevap", reply["id"] as? String == id else { continue }
+                    return reply["mesaj"] as? String ?? "Tamam."
+                }
+                throw JarvisError("Bilgisayarla bağlantı koptu.")
+            }
+            group.addTask {
+                try await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
+                throw JarvisError("Bilgisayar yanıt vermedi. PC'de Jarvis açık mı?")
+            }
+            defer { group.cancelAll() }
+            guard let first = try await group.next() else { throw JarvisError("Bilgisayar yanıt vermedi.") }
+            return first
+        }
     }
 
     private func restart() {

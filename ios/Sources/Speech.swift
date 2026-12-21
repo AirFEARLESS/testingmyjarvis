@@ -6,11 +6,13 @@ enum AudioSession {
     /// Arama sırasında ses oturumunu CallKit yönetir; biz dokunmayız.
     static var callActive = false
 
-    static func activate() throws {
+    static func activate(quietly: Bool = false) throws {
         guard !callActive else { return }
         let session = AVAudioSession.sharedInstance()
         try session.setCategory(.playAndRecord, mode: .default,
-                                options: [.defaultToSpeaker, .allowBluetooth, .duckOthers])
+                                options: quietly
+                                    ? [.defaultToSpeaker, .allowBluetooth, .mixWithOthers]
+                                    : [.defaultToSpeaker, .allowBluetooth, .duckOthers])
         try session.setActive(true)
     }
 
@@ -54,7 +56,8 @@ final class KeepAlive {
     }
 
     func reviveIfNeeded() {
-        guard enabled, !AudioSession.callActive, Assistant.shared.phase == .idle, player?.isPlaying != true else { return }
+        guard enabled, !AudioSession.callActive, Assistant.shared.phase == .idle,
+              !Assistant.shared.waitingForWakeWord, player?.isPlaying != true else { return }
         rest()
     }
 
@@ -89,7 +92,8 @@ final class SpeechInput {
     var onLevel: ((Float) -> Void)?
 
     /// Konuşma bitince `onFinish` tam bir kez çağrılır; `cancel()` edilirse çağrılmaz.
-    func start(onFinish: @escaping (String) -> Void) async throws {
+    /// `wake` açıkken yalnızca "Jarvis" sözü beklenir: müzik kısılmaz, süre uzundur.
+    func start(wake: Bool = false, onFinish: @escaping (String) -> Void) async throws {
         cancel()
         let current = generation
         guard await Self.requestSpeechPermission() else {
@@ -102,13 +106,14 @@ final class SpeechInput {
         guard let recognizer, recognizer.isAvailable else {
             throw JarvisError("Türkçe konuşma tanıma şu an kullanılamıyor.")
         }
-        try AudioSession.activate()
+        try AudioSession.activate(quietly: wake)
         // Hoparlör, Bluetooth ve arama arasında örnekleme hızı değişir; her seferinde yeni motor.
         engine = AVAudioEngine()
 
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
         if #available(iOS 16, *) { request.addsPunctuation = true }
+        if wake { request.contextualStrings = ["Jarvis", "Hey Jarvis"] }
         self.request = request
         self.onFinish = onFinish
         text = ""
@@ -139,7 +144,8 @@ final class SpeechInput {
                 if ended { self.finish() }
             }
         }
-        finishAfterSilence(7)
+        // Apple tek bir tanımayı yaklaşık bir dakikayla sınırlar.
+        finishAfterSilence(wake ? 50 : 7)
     }
 
     func finish() {

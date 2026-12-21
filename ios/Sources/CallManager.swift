@@ -12,6 +12,7 @@ final class CallManager: NSObject {
         let id: String
         let message: String
         var answered = false
+        var outgoing = false
     }
 
     private let provider: CXProvider
@@ -72,6 +73,20 @@ final class CallManager: NSObject {
         }
     }
 
+    /// Bilgisayardaki Jarvis'i arar.
+    func dialPC() {
+        guard call == nil else { return }
+        let new = Call(id: "", message: "", answered: true, outgoing: true)
+        call = new
+        let action = CXStartCallAction(call: new.uuid, handle: CXHandle(type: .generic, value: "Bilgisayarım"))
+        controller.request(CXTransaction(action: action)) { error in
+            guard error != nil else { return }
+            Task { @MainActor in
+                if self.call?.uuid == new.uuid { self.call = nil }
+            }
+        }
+    }
+
     func end() {
         guard let call else { return }
         controller.request(CXTransaction(action: CXEndCallAction(call: call.uuid))) { _ in }
@@ -87,6 +102,15 @@ final class CallManager: NSObject {
         try? AVAudioSession.sharedInstance().setCategory(.playAndRecord, mode: .voiceChat, options: [.allowBluetooth])
         action.fulfill()
         PCLink.shared.report("cevaplandi", for: current.id)
+    }
+
+    private func started(_ action: CXStartCallAction) {
+        guard let current = call, current.uuid == action.callUUID else { return action.fail() }
+        Assistant.shared.stop()
+        AudioSession.callActive = true
+        try? AVAudioSession.sharedInstance().setCategory(.playAndRecord, mode: .voiceChat, options: [.allowBluetooth])
+        action.fulfill()
+        provider.reportOutgoingCall(with: current.uuid, connectedAt: nil)
     }
 
     private func ended(_ action: CXEndCallAction) {
@@ -113,11 +137,16 @@ final class CallManager: NSObject {
         guard AudioSession.callActive else { return KeepAlive.shared.reviveIfNeeded() }
         AudioSession.callActive = false
         AudioSession.deactivate()
+        Assistant.shared.refreshWakeWord()
     }
 
     private func audioOpened() {
         guard let call, call.answered else { return }
-        Assistant.shared.beginCall(message: call.message)
+        if call.outgoing {
+            Assistant.shared.beginPCCall()
+        } else {
+            Assistant.shared.beginCall(message: call.message)
+        }
     }
 
     private func reset() {
@@ -131,6 +160,10 @@ final class CallManager: NSObject {
 extension CallManager: CXProviderDelegate {
     nonisolated func providerDidReset(_ provider: CXProvider) {
         MainActor.assumeIsolated { reset() }
+    }
+
+    nonisolated func provider(_ provider: CXProvider, perform action: CXStartCallAction) {
+        MainActor.assumeIsolated { started(action) }
     }
 
     nonisolated func provider(_ provider: CXProvider, perform action: CXAnswerCallAction) {

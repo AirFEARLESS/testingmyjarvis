@@ -57,6 +57,8 @@ final class Toolbox {
              ["aranan": str("Şarkı, sanatçı veya liste")], required: ["aranan"]),
         tool("kestirme_calistir", "Kullanıcının izin verdiği bir kestirmeyi çalıştırır (akıllı ev vb.).",
              ["ad": str("Listedeki kestirme adı, birebir")], required: ["ad"]),
+        tool("bilgisayara_yaptir", "İsteği kullanıcının Windows bilgisayarındaki Jarvis'e iletir ve sonucunu getirir.",
+             ["istek": str("Bilgisayarda yapılacak iş, tam cümle")], required: ["istek"]),
         tool("gorusmeyi_bitir", "Telefon görüşmesinde kullanıcı vedalaşınca veya başka isteği kalmayınca aramayı kapatır."),
         tool("web_ara", "Tarayıcıda arama sayfası açar.", ["sorgu": str("Arama")], required: ["sorgu"])
     ]
@@ -105,6 +107,7 @@ final class Toolbox {
         case "mesaj_yaz": return try await message(a)
         case "muzik_ac": return try music(a)
         case "kestirme_calistir": return try runShortcut(a)
+        case "bilgisayara_yaptir": return try await PCLink.shared.ask(a.required("istek"))
         case "gorusmeyi_bitir":
             guard AudioSession.callActive else { throw JarvisError("Şu an görüşme yok.") }
             hangUp = true

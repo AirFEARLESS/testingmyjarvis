@@ -44,6 +44,12 @@ Bilmen gerekenler:
 - Telefondaki Jarvis yanıt vermezse yaklaşık 20 saniye sonra ntfy bildirimi gider.
 - Bu bir hobi projesidir. Hayati konularda (ilaç, güvenlik) tek uyarın bu olmasın.
 
+### Telefondan bilgisayarı aramak
+
+Telefondaki Jarvis'te sağ üstteki **telefon** simgesine dokun. Arama açılınca söylediklerini bilgisayardaki Jarvis yapar: uygulama açma ve kapatma, site veya belge açma, ses ve müzik, ekran görüntüsü, kilitleme, kapatma (60 saniye gecikmeli, onay sorar). Bitince "görüşürüz" de. Aramadan da söyleyebilirsin: "Bilgisayarda Spotify'ı aç".
+
+Bilgisayar açık, Jarvis çalışıyor ve PC'deki Jarvis'te de Gemini anahtarı kayıtlı olmalı. Bu özelliği PC'de **Ayarlar > Telefondan gelen komutları uygula** ile kapatabilirsin. Eşleştirme kodunu bilen kişi bilgisayarına komut verebilir; kimseyle paylaşma, şüphelenirsen **Kodu yenile** de.
+
 Kendi programlarından da arayabilirsin:
 
 ```
@@ -51,6 +57,8 @@ Jarvis.exe --ara "Render bitti"
 ```
 
 ## 6. Sesle açma ve akıllı ev
+
+**"Hey Jarvis":** Jarvis'in Ayarlar sayfasından açılır ve yalnızca Jarvis ekrandayken çalışır. iOS, diğer uygulamaların Siri gibi her yerde dinlemesine izin vermez. Jarvis kapalıyken aşağıdaki Siri yolunu kullan.
 
 **Hey Siri ile açma:** Kestirmeler uygulamasında **URL'leri Aç** eylemiyle yeni bir kestirme yap, adres olarak `jarvis://dinle` yaz, adını örneğin "Jarvis uyan" koy. Sonra "Hey Siri, Jarvis uyan" de. Aynı kestirmeyi **Ayarlar > Erişilebilirlik > Dokunma > Arkaya Dokunma** ile kullanmak iPhone 8 ve üstünde mümkündür.
 
@@ -61,7 +69,7 @@ Jarvis.exe --ara "Render bitti"
 - Mesajı senin yerine gönderemez; hazırlar, sen Gönder'e basarsın. Aramayı da sen onaylarsın.
 - Müzikte arama sonucunu açar; çalmak için şarkıya dokunursun.
 - Apple Notlar'a erişemez; notları kendi içinde tutar.
-- Kapalıyken "Hey Jarvis" sözünü duyamaz; yukarıdaki Siri kestirmesi bunun yerine geçer.
+- Ekranda değilken "Hey Jarvis" sözünü duyamaz; yukarıdaki Siri kestirmesi bunun yerine geçer.
 
 ## Yeni yetenek eklemek
 

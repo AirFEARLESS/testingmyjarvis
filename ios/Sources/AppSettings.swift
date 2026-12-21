@@ -23,6 +23,7 @@ final class AppSettings: ObservableObject {
     @Published var model: String { didSet { store.set(model, forKey: "model") } }
     @Published var voiceID: String { didSet { store.set(voiceID, forKey: "voiceID") } }
     @Published var keepListening: Bool { didSet { store.set(keepListening, forKey: "keepListening") } }
+    @Published var wakeWord: Bool { didSet { store.set(wakeWord, forKey: "wakeWord") } }
     @Published var maps: MapsApp { didSet { store.set(maps.rawValue, forKey: "maps") } }
     @Published var music: MusicApp { didSet { store.set(music.rawValue, forKey: "music") } }
     /// Jarvis'in çalıştırabileceği Kestirmeler (akıllı ev vb.). Listede olmayan çalıştırılamaz.
@@ -36,6 +37,7 @@ final class AppSettings: ObservableObject {
         model = store.string(forKey: "model") ?? Self.defaultModel
         voiceID = store.string(forKey: "voiceID") ?? ""
         keepListening = store.bool(forKey: "keepListening")
+        wakeWord = store.bool(forKey: "wakeWord")
         maps = MapsApp(rawValue: store.string(forKey: "maps") ?? "") ?? .apple
         music = MusicApp(rawValue: store.string(forKey: "music") ?? "") ?? .spotify
         shortcuts = store.stringArray(forKey: "shortcuts") ?? []

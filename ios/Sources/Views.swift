@@ -32,6 +32,8 @@ struct MainView: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel(jarvis.phase == .idle ? "Konuş" : "Durdur")
                     Text(status).font(.subheadline).foregroundStyle(.secondary)
+                    Text("Bilgisayar: \(link.isPaired ? link.status : "eşleştirilmedi")")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
                 inputBar
             }
@@ -45,6 +47,8 @@ struct MainView: View {
                     IconButton(title: "Notlar", icon: "note.text") { showNotes = true }
                 }
                 ToolbarItemGroup(placement: .navigationBarTrailing) {
+                    IconButton(title: "Bilgisayarı ara", icon: "phone.fill") { CallManager.shared.dialPC() }
+                        .disabled(!link.isPaired)
                     IconButton(title: "Sohbeti temizle", icon: "trash") { jarvis.clear() }
                         .disabled(jarvis.messages.isEmpty)
                     IconButton(title: "Ayarlar", icon: "gearshape") { showSettings = true }
@@ -78,6 +82,7 @@ struct MainView: View {
                 DispatchQueue.main.asyncAfter(deadline: .now() + delay) { pairingCode = code }
             }
         }
+        .onChange(of: settings.wakeWord) { _ in jarvis.refreshWakeWord() }
         .onChange(of: scenePhase) { phase in
             if phase == .active { jarvis.appBecameActive() }
             if phase == .background { jarvis.appWentToBackground() }
@@ -92,7 +97,7 @@ struct MainView: View {
 
     private var status: String {
         switch jarvis.phase {
-        case .idle: return "Konuşmak için dokun"
+        case .idle: return jarvis.waitingForWakeWord ? "\"Hey Jarvis\" de ya da dokun" : "Konuşmak için dokun"
         case .listening: return "Dinliyorum…"
         case .thinking: return "Düşünüyorum…"
         case .speaking: return "Susturmak için dokun"
@@ -258,13 +263,16 @@ struct SettingsView: View {
                     Text("Ücretsiz katmanda Google, gönderilen içeriği ürünlerini geliştirmek için kullanabilir. Hassas bilgi paylaşma.")
                 }
 
-                Section("Sen ve ses") {
+                Section {
                     TextField("Adın", text: $settings.userName)
                     Picker("Ses", selection: $settings.voiceID) {
                         Text("Otomatik").tag("")
                         ForEach(SpeechOutput.turkishVoices, id: \.identifier) { Text($0.name).tag($0.identifier) }
                     }
                     Toggle("Yanıttan sonra yeniden dinle", isOn: $settings.keepListening)
+                    Toggle("\"Hey Jarvis\" deyince dinle", isOn: $settings.wakeWord)
+                } header: { Text("Sen ve ses") } footer: {
+                    Text("\"Hey Jarvis\" yalnızca Jarvis ekrandayken çalışır. Bu sırada mikrofon açıktır ve ses, yazıya çevrilmek için Apple'a gönderilebilir. Pil kullanımı artar.")
                 }
 
                 Section {

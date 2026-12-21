@@ -106,7 +106,10 @@ def build_window():
             self.speaker = Speaker()
             self.link = core.PhoneLink(self.secrets.pairing_code(), on_status=self.post_status)
             self.brain = core.Brain(self.secrets.get("gemini"), self.settings, core.Tools(self.settings, self.call_phone))
+            self.remote_brain = core.Brain(self.brain.api_key, self.settings, self.brain.tools,
+                                           note="Kullanıcı şu an telefonundan konuşuyor; telefonu arama. ")
             self._layout(ctk)
+            self.start_listening()
             self.protocol("WM_DELETE_WINDOW", self.hide)
             threading.Thread(target=core.Monitor(self.settings, self.alert).run, args=(self.stop_all,), daemon=True).start()
             self.after(100, self._drain)
@@ -128,6 +131,27 @@ def build_window():
 
         def post_status(self, text):
             self.on_ui(lambda: self.phone_status.configure(text=text))
+
+        # -- telefondan gelen istekler
+        def start_listening(self):
+            self.stop_link = threading.Event()
+            threading.Thread(target=self.link.listen, args=(self.stop_link, self.from_phone, self.link_state), daemon=True).start()
+
+        def link_state(self, connected):
+            self.on_ui(lambda: self.link_note.configure(
+                text="Telefondan gelecek istekler dinleniyor." if connected else "Sunucuya bağlanılıyor…"))
+
+        def from_phone(self, kind, text):
+            if kind == "yokla":
+                self.post_status("iPhone bağlandı. Deneme araması yapabilirsin.")
+                return "hazır"
+            if not self.settings["remote"]:
+                raise core.JarvisError("Telefondan komut alma bilgisayardaki Jarvis ayarlarında kapalı.")
+            self.on_ui(self.add_message, "Telefondan", text)
+            reply = self.remote_brain.ask(text)
+            self.on_ui(self.add_message, "Jarvis", reply)
+            self.on_ui(self.refresh_lists)
+            return reply
 
         # -- telefon
         def call_phone(self, message):
@@ -152,6 +176,7 @@ def build_window():
             self.log.pack(fill="both", expand=True, pady=(4, 10))
             self.log.tag_config("Jarvis", foreground=ACCENT)
             self.log.tag_config("Sen", foreground="#7FD8B0")
+            self.log.tag_config("Telefondan", foreground="#8FB8FF")
             self.log.tag_config("Uyarı", foreground="#FF7A7A")
             self.log.configure(state="disabled")
             self.note = ctk.CTkLabel(chat, text="Hazır", text_color=MUTED)
@@ -172,7 +197,9 @@ def build_window():
             self.qr = ctk.CTkLabel(phone, text="")
             self.qr.pack(pady=10)
             self.phone_status = ctk.CTkLabel(phone, text="Henüz arama yapılmadı.", wraplength=600)
-            self.phone_status.pack(pady=(0, 8))
+            self.phone_status.pack()
+            self.link_note = ctk.CTkLabel(phone, text="Sunucuya bağlanılıyor…", text_color=MUTED)
+            self.link_note.pack(pady=(0, 8))
             row = ctk.CTkFrame(phone, fg_color="transparent")
             row.pack()
             ctk.CTkButton(row, text="Deneme araması yap", command=lambda: self.call_phone("Bu bir deneme araması. Her şey yolunda."),
@@ -225,6 +252,10 @@ def build_window():
             if self.settings["speak"]:
                 self.speak.select()
             self.speak.pack(anchor="w", pady=(14, 6))
+            self.remote = ctk.CTkSwitch(options, text="Telefondan gelen komutları uygula", progress_color=ACCENT)
+            if self.settings["remote"]:
+                self.remote.select()
+            self.remote.pack(anchor="w", pady=6)
             self.startup = ctk.CTkSwitch(options, text="Windows açılınca başlat", progress_color=ACCENT)
             if startup_enabled():
                 self.startup.select()
@@ -321,7 +352,9 @@ def build_window():
             self.phone_status.configure(text="Kod kopyalandı. Kimseyle paylaşma.")
 
         def renew_code(self):
+            self.stop_link.set()
             self.link = core.PhoneLink(self.secrets.pairing_code(renew=True), on_status=self.post_status)
+            self.start_listening()
             self.show_pairing()
             self.phone_status.configure(text="Kod yenilendi; telefonla yeniden okut.")
 
@@ -360,9 +393,10 @@ def build_window():
             try:
                 if self.key.get().strip():
                     self.secrets.set("gemini", self.key.get().strip())
-                    self.brain.api_key = self.key.get().strip()
+                    self.brain.api_key = self.remote_brain.api_key = self.key.get().strip()
                     self.key.delete(0, "end")
                 self.settings["ad"] = self.name.get().strip()
+                self.settings["remote"] = bool(self.remote.get())
                 self.settings["speak"] = bool(self.speak.get())
                 set_startup(bool(self.startup.get()))
                 self.saved.configure(text="Kaydedildi.")
@@ -395,6 +429,7 @@ def build_window():
 
         def quit_all(self):
             self.stop_all.set()
+            self.stop_link.set()
             if self.tray:
                 self.tray.stop()
             self.destroy()
