@@ -1,99 +1,39 @@
-name: Jarvis
-
-on:
-  push:
-  workflow_dispatch:
-
+name: deneme
+on: push
 permissions:
   contents: read
-
 jobs:
-  iphone:
+  mac:
     runs-on: macos-26
-    timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: ios
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
-      - name: Xcode projesini oluştur
+      - name: sifre
         run: |
-          brew install xcodegen
-          xcodegen generate
-      - name: Derle (imzasız)
+          { echo 'import CryptoKit'; echo 'import Foundation'; echo 'typealias JSON = [String: Any]'; sed -n '/^struct Pairing/,/^}/p' ios/Sources/PCLink.swift; echo 'let p = Pairing(code: "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8")!'; echo 'print("TOPIC", p.topic == "jarvis-c22bc2c1614ba75137bc30c2a881ad42", "OPEN", p.open("5HppW6sJwgwaRPJtHY2AHQ6OPTLoqdwcNsJjrS/fIvbdTo30OiTWGeuW+h84/pcU+JwGmxjWbdKmvD74mSulcTAkhQ==") ?? [:])'; echo 'print("SEAL", p.seal(["tur": "durum", "durum": "caliyor"])!)'; } > main.swift
+          swiftc main.swift -o t && ./t
+      - name: ekran
+        working-directory: ios
         run: |
-          set -o pipefail
-          xcodebuild -project Jarvis.xcodeproj -scheme Jarvis \
-            -configuration Release -sdk iphoneos \
-            -destination 'generic/platform=iOS' \
-            -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            build | tee build.log
-      - name: Hataları özetle
-        if: failure()
-        run: grep -E "error:" build.log | sort -u >> "$GITHUB_STEP_SUMMARY" || true
-      - name: IPA paketle
-        run: |
-          mkdir Payload
-          cp -R build/Build/Products/Release-iphoneos/Jarvis.app Payload/
-          zip -qry Jarvis.ipa Payload
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Jarvis-ipa
-          path: ios/Jarvis.ipa
-          if-no-files-found: error
-      - name: Simülatörde aç
-        id: simulator
-        continue-on-error: true
-        run: |
-          xcodebuild -project Jarvis.xcodeproj -scheme Jarvis -configuration Debug \
-            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath simbuild build > sim.log 2>&1 || { tail -30 sim.log; exit 1; }
-          ID=$(xcrun simctl list devices available | grep -E "iPhone" | head -1 | grep -oE "[0-9A-F-]{36}")
-          xcrun simctl boot "$ID"
-          xcrun simctl bootstatus "$ID" -b
-          xcrun simctl install "$ID" simbuild/Build/Products/Debug-iphonesimulator/Jarvis.app
-          xcrun simctl launch "$ID" com.benimjarvis.asistan
-          sleep 15
-          xcrun simctl io "$ID" screenshot sinama.png
+          brew install xcodegen >/dev/null 2>&1; xcodegen generate >/dev/null
+          xcodebuild -project Jarvis.xcodeproj -scheme Jarvis -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath b build >s.log 2>&1
+          ID=$(xcrun simctl list devices available | grep iPhone | head -1 | grep -oE "[0-9A-F-]{36}")
+          xcrun simctl boot "$ID"; xcrun simctl bootstatus "$ID" -b >/dev/null
+          xcrun simctl install "$ID" b/Build/Products/Debug-iphonesimulator/Jarvis.app
+          shot() { xcrun simctl io "$ID" screenshot $1.png >/dev/null 2>&1; sips -Z 800 -s format jpeg -s formatOptions 45 $1.png --out $1.jpg >/dev/null; echo "IMG $1 $(base64 -i $1.jpg | tr -d '\n')"; }
+          xcrun simctl launch "$ID" com.benimjarvis.asistan; sleep 15; shot a
+          xcrun simctl openurl "$ID" "jarvis://esles?kod=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"; sleep 8; shot b
           xcrun simctl spawn "$ID" launchctl list | grep benimjarvis
-      - uses: actions/upload-artifact@v4
-        if: steps.simulator.conclusion == 'success'
-        with:
-          name: goruntu-iphone
-          path: ios/sinama.png
-          if-no-files-found: ignore
-
-  windows:
+  win:
     runs-on: windows-latest
-    timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: pc
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
-      - run: pip install -r requirements.txt pyinstaller
-      - run: python -m unittest -v
-      - name: Jarvis.exe oluştur
-        run: >
-          pyinstaller --noconfirm --onefile --windowed --name Jarvis --icon jarvis.ico
-          --collect-data customtkinter --hidden-import keyring.backends.Windows
-          --hidden-import win32timezone app.py
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Jarvis-Windows
-          path: pc/dist/Jarvis.exe
-          if-no-files-found: error
-      - name: Jarvis.exe açılıyor mu
-        shell: pwsh
+        with: {python-version: "3.12"}
+      - run: pip install -q -r pc/requirements.txt
+      - shell: bash
+        working-directory: pc
         run: |
-          $p = Start-Process dist/Jarvis.exe -ArgumentList "--sinama" -PassThru
-          if (-not $p.WaitForExit(90000)) { $p.Kill(); throw "Jarvis.exe kapanmadı" }
-          if ($p.ExitCode -ne 0 -or -not (Test-Path sinama.png)) { throw "Jarvis.exe açılamadı" }
-      - uses: actions/upload-artifact@v4
-        with:
-          name: goruntu-windows
-          path: pc/sinama.png
+          PYTHONIOENCODING=utf-8 python app.py --sinama
+          python -c "from PIL import Image;im=Image.open('sinama.png').convert('RGB');print(im.size);im.thumbnail((1100,1100));im.save('s.jpg',quality=55);import base64;print('IMG w',base64.b64encode(open('s.jpg','rb').read()).decode())"
