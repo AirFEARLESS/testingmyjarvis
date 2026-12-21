@@ -1,0 +1,68 @@
+name: Jarvis
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  iphone:
+    runs-on: macos-26
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode projesini oluştur
+        run: |
+          brew install xcodegen
+          xcodegen generate
+      - name: Derle (imzasız)
+        run: |
+          set -o pipefail
+          xcodebuild -project Jarvis.xcodeproj -scheme Jarvis \
+            -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build | tee build.log
+      - name: Hataları özetle
+        if: failure()
+        run: grep -E "error:" build.log | sort -u >> "$GITHUB_STEP_SUMMARY" || true
+      - name: IPA paketle
+        run: |
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/Jarvis.app Payload/
+          zip -qry Jarvis.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Jarvis-ipa
+          path: ios/Jarvis.ipa
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: pc
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt pyinstaller
+      - run: python -m unittest -v
+      - name: Jarvis.exe oluştur
+        run: >
+          pyinstaller --noconfirm --onefile --windowed --name Jarvis --icon jarvis.ico
+          --collect-data customtkinter --hidden-import keyring.backends.Windows
+          --hidden-import win32timezone app.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Jarvis-Windows
+          path: pc/dist/Jarvis.exe
+          if-no-files-found: error

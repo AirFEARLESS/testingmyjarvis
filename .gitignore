@@ -1,0 +1,6 @@
+__pycache__/
+ios/Generated/
+ios/*.xcodeproj/
+ios/build/
+dist/
+build/

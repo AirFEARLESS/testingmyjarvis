@@ -1,0 +1,43 @@
+name: Jarvis
+options:
+  bundleIdPrefix: com.benimjarvis
+  deploymentTarget:
+    iOS: "15.0"
+  developmentLanguage: tr
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  Jarvis:
+    type: application
+    platform: iOS
+    sources: [Sources]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.benimjarvis.asistan
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    info:
+      path: Generated/Info.plist
+      properties:
+        CFBundleDisplayName: Jarvis
+        CFBundleDevelopmentRegion: tr
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UIUserInterfaceStyle: Dark
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIBackgroundModes: [audio, voip]
+        CFBundleURLTypes:
+          - CFBundleURLName: com.benimjarvis.asistan
+            CFBundleURLSchemes: [jarvis]
+        NSMicrophoneUsageDescription: Jarvis seni dinlemek için mikrofonu kullanır.
+        NSSpeechRecognitionUsageDescription: Jarvis söylediklerini yazıya çevirir.
+        NSCalendarsUsageDescription: Jarvis takvimini okur ve etkinlik ekler.
+        NSRemindersUsageDescription: Jarvis hatırlatıcılarını okur ve yenilerini ekler.
+        NSCalendarsFullAccessUsageDescription: Jarvis takvimini okur ve etkinlik ekler.
+        NSRemindersFullAccessUsageDescription: Jarvis hatırlatıcılarını okur ve yenilerini ekler.
+        NSContactsUsageDescription: Jarvis aramak veya mesaj yazmak istediğin kişiyi bulur.
+        NSLocationWhenInUseUsageDescription: Jarvis yol tarifi, yakındaki yerler ve hava durumu için konumunu kullanır.

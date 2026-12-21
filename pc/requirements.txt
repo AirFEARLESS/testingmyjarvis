@@ -1,0 +1,10 @@
+customtkinter
+psutil
+keyring
+qrcode[pil]
+cryptography
+pystray
+sounddevice
+numpy
+requests
+pywin32; sys_platform == "win32"
