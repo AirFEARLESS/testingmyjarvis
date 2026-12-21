@@ -452,6 +452,13 @@ def main():
         return
     app = build_window()
     threading.Thread(target=serve_instance, args=(app, listener), daemon=True).start()
+    if "--sinama" in sys.argv:  # derleme sunucusunda: pencere açılıyor mu, görüntüsünü al ve çık
+        def shoot():
+            from PIL import ImageGrab
+            ImageGrab.grab().save("sinama.png")
+            app.quit_all()
+        app.tabs.set("Telefon")
+        app.after(3000, shoot)
     if "--gizli" in sys.argv:
         app.after(300, app.hide)
     app.mainloop()

@@ -2,7 +2,7 @@ import AVFoundation
 import SwiftUI
 
 private let accent = Color(red: 1.0, green: 0.62, blue: 0.26)
-private let background = Color(red: 0.05, green: 0.06, blue: 0.09)
+private let backdrop = Color(red: 0.05, green: 0.06, blue: 0.09)
 
 struct MainView: View {
     @EnvironmentObject private var jarvis: Assistant
@@ -37,7 +37,7 @@ struct MainView: View {
             }
             .padding(.horizontal)
             .padding(.bottom, 8)
-            .background(background.ignoresSafeArea())
+            .background(backdrop.ignoresSafeArea())
             .navigationTitle("Jarvis")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
