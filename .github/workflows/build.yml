@@ -15,9 +15,9 @@ jobs:
           ID=$(xcrun simctl list devices available | grep iPhone | head -1 | grep -oE "[0-9A-F-]{36}")
           xcrun simctl boot "$ID"; xcrun simctl bootstatus "$ID" -b >/dev/null
           xcrun simctl install "$ID" b/Build/Products/Debug-iphonesimulator/Jarvis.app
-          (python3 dinle.py IOjPfaGUMIVInog9S46J7hbPmvJqRzRFFRLk3bAK0SE &) ; sleep 5; SIMCTL_CHILD_JARVIS_KOD=IOjPfaGUMIVInog9S46J7hbPmvJqRzRFFRLk3bAK0SE xcrun simctl launch "$ID" com.benimjarvis.asistan; sleep 20
+          (cd .. && python3 dinle.py IOjPfaGUMIVInog9S46J7hbPmvJqRzRFFRLk3bAK0SE &) ; sleep 5; SIMCTL_CHILD_JARVIS_KOD=IOjPfaGUMIVInog9S46J7hbPmvJqRzRFFRLk3bAK0SE xcrun simctl launch "$ID" com.benimjarvis.asistan; sleep 20
           cd ..; python3 e2e.py IOjPfaGUMIVInog9S46J7hbPmvJqRzRFFRLk3bAK0SE & sleep 12
           xcrun simctl io "$ID" screenshot a.png >/dev/null 2>&1; sips -Z 800 -s format jpeg -s formatOptions 45 a.png --out a.jpg >/dev/null; echo "IMG a $(base64 -i a.jpg | tr -d '\n')"
           wait
-          xcrun simctl spawn "$ID" log show --last 3m --style compact --predicate 'process == "Jarvis" AND (messageType == error OR messageType == fault OR subsystem CONTAINS "callkit")' 2>/dev/null | cut -c1-260 | tail -40
+          xcrun simctl spawn "$ID" log show --last 3m --style compact --predicate 'process == "Jarvis" AND (eventMessage CONTAINS "DENEME")' 2>/dev/null | cut -c1-260 | tail -40
           xcrun simctl spawn "$ID" launchctl list | grep benimjarvis

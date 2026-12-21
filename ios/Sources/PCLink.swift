@@ -59,7 +59,7 @@ final class PCLink: ObservableObject {
     func startIfEnabled() {
         #if DEBUG
         // Yalnızca derleme sunucusundaki uçtan uca deneme için.
-        if let code = ProcessInfo.processInfo.environment["JARVIS_KOD"] { _ = pair(code); return }
+        if let code = ProcessInfo.processInfo.environment["JARVIS_KOD"] { _ = pair(code); Task { do { NSLog("DENEME YANIT %@", try await ask("merhaba bilgisayar")) } catch { NSLog("DENEME HATA %@", error.localizedDescription) } }; return }
         #endif
         restart()
     }
