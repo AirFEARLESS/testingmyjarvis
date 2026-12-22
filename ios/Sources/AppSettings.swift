@@ -23,6 +23,9 @@ final class AppSettings: ObservableObject {
     @Published var model: String { didSet { store.set(model, forKey: "model") } }
     @Published var voiceID: String { didSet { store.set(voiceID, forKey: "voiceID") } }
     @Published var keepListening: Bool { didSet { store.set(keepListening, forKey: "keepListening") } }
+    @Published var naturalVoice: Bool { didSet { store.set(naturalVoice, forKey: "naturalVoice") } }
+    @Published var geminiVoice: String { didSet { store.set(geminiVoice, forKey: "geminiVoice") } }
+    @Published var greet: Bool { didSet { store.set(greet, forKey: "greet") } }
     @Published var wakeWord: Bool { didSet { store.set(wakeWord, forKey: "wakeWord") } }
     @Published var maps: MapsApp { didSet { store.set(maps.rawValue, forKey: "maps") } }
     @Published var music: MusicApp { didSet { store.set(music.rawValue, forKey: "music") } }
@@ -37,6 +40,9 @@ final class AppSettings: ObservableObject {
         model = store.string(forKey: "model") ?? Self.defaultModel
         voiceID = store.string(forKey: "voiceID") ?? ""
         keepListening = store.bool(forKey: "keepListening")
+        naturalVoice = store.object(forKey: "naturalVoice") as? Bool ?? true
+        geminiVoice = store.string(forKey: "geminiVoice") ?? "Charon"
+        greet = store.object(forKey: "greet") as? Bool ?? true
         wakeWord = store.bool(forKey: "wakeWord")
         maps = MapsApp(rawValue: store.string(forKey: "maps") ?? "") ?? .apple
         music = MusicApp(rawValue: store.string(forKey: "music") ?? "") ?? .spotify

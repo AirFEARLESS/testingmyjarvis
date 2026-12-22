@@ -56,6 +56,10 @@ Kendi programlarından da arayabilirsin:
 Jarvis.exe --ara "Render bitti"
 ```
 
+## Ses ve görünüm
+
+Jarvis hologram tarzı bir ekranla açılır, size "efendim" diye hitap eder. Ses için önce Gemini'nin doğal erkek seslerinden biri kullanılır (Ayarlar'dan seçilir). Bu ses internet ister ve yanıtı bir iki saniye geciktirir. Ücretsiz sınır dolarsa telefonda yerleşik Türkçe ses kalınlaştırılarak, Windows'ta yüklüyse Türkçe erkek sesi kullanılır. Ayarlar'daki **Sesi dene** hangisinin kullanıldığını gösterir.
+
 ## 6. Sesle açma ve akıllı ev
 
 **"Hey Jarvis":** Jarvis'in Ayarlar sayfasından açılır ve yalnızca Jarvis ekrandayken çalışır. iOS, diğer uygulamaların Siri gibi her yerde dinlemesine izin vermez. Jarvis kapalıyken aşağıdaki Siri yolunu kullan.

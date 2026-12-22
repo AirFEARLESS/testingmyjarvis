@@ -90,6 +90,21 @@ class CoreTest(unittest.TestCase):
         self.assertEqual(ran, [("komut", "kilitle")])
         self.assertEqual(link.open(Fake.topics[link.topic + "-cevap"][0]), {"tur": "cevap", "id": "a", "mesaj": "oldu"})
 
+    def test_voice_formats(self):
+        pcm = b"\x01\x00" * 50
+        b64 = __import__("base64").b64encode(pcm).decode()
+        Fake.gemini = [(404, {}), content({"inlineData": {"mimeType": "audio/L16;codec=pcm;rate=24000", "data": b64}})]
+        wav = core.synthesize("merhaba", "k", base=self.url)
+        self.assertEqual(wav[:4], b"RIFF")
+        self.assertEqual(wav[-100:], pcm)
+        self.assertEqual(core.find_audio({"steps": [{"type": "model_output", "content": [{"type": "audio", "data": "QQ=="}]}]}),
+                         ("QQ==", ""))
+        core._voice_paused_until = 0
+        Fake.gemini = [(429, {})]
+        with self.assertRaises(core.JarvisError):
+            core.synthesize("x", "k", base=self.url)
+        core._voice_paused_until = 0
+
     def test_app_matching(self):
         apps = {"Uninstall Spotify": "u", "Spotify": "s", "Google Chrome": "c", "Not Defteri": "n"}
         self.assertEqual(core.best_match("spotify", apps), ("Spotify", "s"))

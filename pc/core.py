@@ -30,7 +30,7 @@ class JarvisError(Exception):
 class Settings:
     DEFAULTS = {
         "ad": "", "battery_on": True, "battery_limit": 15, "disk_on": True, "disk_limit_gb": 5,
-        "speak": True, "remote": True, "reminders": [], "watched": [],
+        "speak": True, "remote": True, "natural_voice": True, "gemini_voice": "Charon", "reminders": [], "watched": [],
     }
 
     def __init__(self, folder=None):
@@ -216,6 +216,77 @@ class PhoneLink:
             raise JarvisError("günlük ücretsiz ileti sınırı doldu")
         if not reply.ok:
             raise JarvisError(f"sunucu hatası {reply.status_code}")
+
+
+# ---------------------------------------------------------------- erkek sesi
+
+VOICES = ["Charon", "Orus", "Iapetus", "Algenib", "Rasalgethi", "Alnilam"]
+TTS_MODELS = ["gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts", "gemini-3.1-flash-tts-preview"]
+VOICE_STYLE = "Sakin, ölçülü, resmi ve kendinden emin; zarif bir uşak gibi, hafif esprili. Türkçe."
+_voice_paused_until = 0.0
+
+
+def find_audio(value):
+    """Yanıtta base64 sesi bulur: {"type":"audio","data"} veya {"inlineData":{"mimeType","data"}}."""
+    if isinstance(value, dict):
+        inline = value.get("inlineData") or value.get("inline_data")
+        if isinstance(inline, dict) and isinstance(inline.get("data"), str):
+            return inline["data"], inline.get("mimeType") or inline.get("mime_type") or ""
+        if value.get("type") == "audio" and isinstance(value.get("data"), str):
+            return value["data"], value.get("mime_type") or value.get("mimeType") or ""
+        value = list(value.values())
+    if isinstance(value, list):
+        for item in value:
+            found = find_audio(item)
+            if found:
+                return found
+    return None
+
+
+def to_wav(audio, mime=""):
+    if audio[:4] == b"RIFF":
+        return audio
+    import re
+    import struct
+    match = re.search(r"rate=(\d+)", mime)
+    rate = int(match[1]) if match else 24000
+    header = b"RIFF" + struct.pack("<I", 36 + len(audio)) + b"WAVEfmt " + struct.pack("<IHHIIHH", 16, 1, 1, rate, rate * 2, 2, 16)
+    return header + b"data" + struct.pack("<I", len(audio)) + audio
+
+
+def synthesize(text, key, voice="Charon", base="https://generativelanguage.googleapis.com/v1beta"):
+    """Gemini'nin doğal sesiyle WAV üretir. Olmazsa JarvisError."""
+    global _voice_paused_until
+    if time.time() < _voice_paused_until:
+        raise JarvisError("ücretsiz ses sınırı doldu")
+    problem = "ses modeli bulunamadı"
+    for model in TTS_MODELS:
+        interaction = {"model": model, "input": [{"type": "user_input", "content": [{
+            "type": "text", "text": text, "annotations": [{"type": "speech_metadata", "style": VOICE_STYLE}]}]}],
+            "response_format": {"type": "audio"}, "generation_config": {"speech_config": [{"voice": voice}]}}
+        classic = {"contents": [{"parts": [{"text": f"{VOICE_STYLE} Şunu oku: {text}"}]}],
+                   "generationConfig": {"responseModalities": ["AUDIO"],
+                                        "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice}}}}}
+        for address, body in ((f"{base}/interactions", interaction), (f"{base}/models/{model}:generateContent", classic)):
+            try:
+                reply = requests.post(address, json=body, headers={"x-goog-api-key": key}, timeout=25)
+            except requests.RequestException:
+                raise JarvisError("internet yok") from None
+            if reply.ok:
+                try:
+                    found = find_audio(reply.json())
+                except ValueError:
+                    found = None
+                if found:
+                    return to_wav(base64.b64decode(found[0]), found[1])
+            if reply.status_code == 429:
+                _voice_paused_until = time.time() + 600
+                raise JarvisError("ücretsiz ses sınırı doldu")
+            if reply.status_code in (401, 403):
+                raise JarvisError("anahtar ses modeline erişemiyor")
+            problem = f"kod {reply.status_code}"
+    _voice_paused_until = time.time() + 600
+    raise JarvisError(problem)
 
 
 # ---------------------------------------------------------------- izleme
@@ -562,7 +633,10 @@ class Brain:
         days = ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar"]
         now = dt.datetime.now()
         name = f"Kullanıcının adı {self.settings['ad']}. " if self.settings["ad"] else ""
-        return (f"Sen Jarvis'sin: kullanıcının Windows bilgisayarındaki kişisel asistan. Sakin, zeki, nazik ve hafif esprilisin. {name}"
+        return (f"Sen Jarvis'sin: kullanıcının kişisel yapay zekâ asistanı, şu an Windows bilgisayarında çalışıyorsun. {name}"
+                "Karakterin: kusursuz kibar, sakin ve ölçülü, zarif bir uşak gibi konuşan, kuru ve zekice espri anlayışı olan, "
+                "gerektiğinde nazikçe iğneleyen sadık bir yardımcı. Kullanıcıya 'efendim' de, resmi 'siz' dili kullan. "
+                "İşleri kısa durum raporlarıyla onayla ('Hallettim efendim.'). Espriyi ara sıra, yerinde yap. "
                 f"Şu an {now:%Y-%m-%d %H:%M}, {days[now.weekday()]}. Yanıtların sesli okunur: Türkçe, kısa ve doğal konuş; markdown ve emoji kullanma. "
                 "Bir iş istenirse uygun aracı çağır, araç başarı bildirmeden yapıldığını söyleme. Telefonu yalnızca kullanıcı isterse ara. "
                 "Bilgisayarı kapatmadan veya yeniden başlatmadan önce mutlaka onay sor. "

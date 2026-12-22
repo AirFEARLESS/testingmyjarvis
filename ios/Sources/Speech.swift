@@ -219,9 +219,13 @@ final class SpeechInput {
 // MARK: - Konuşma
 
 @MainActor
-final class SpeechOutput: NSObject, AVSpeechSynthesizerDelegate {
+final class SpeechOutput: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
     private let synthesizer = AVSpeechSynthesizer()
+    private var player: AVAudioPlayer?
+    private var token = UUID()
     private var waiting: (id: ObjectIdentifier, continuation: CheckedContinuation<Void, Never>)?
+    /// Son konuşmada hangi sesin kullanıldığı (Ayarlar'daki deneme için).
+    private(set) var lastSource = ""
 
     override init() {
         super.init()
@@ -231,19 +235,61 @@ final class SpeechOutput: NSObject, AVSpeechSynthesizerDelegate {
     static var turkishVoices: [AVSpeechSynthesisVoice] {
         AVSpeechSynthesisVoice.speechVoices()
             .filter { $0.language.hasPrefix("tr") }
-            .sorted { $0.quality.rawValue > $1.quality.rawValue }
+            .sorted { ($0.gender == .male ? 1 : 0, $0.quality.rawValue) > ($1.gender == .male ? 1 : 0, $1.quality.rawValue) }
     }
 
-    /// Cümle bitene veya durdurulana kadar bekler.
-    func speak(_ text: String, voiceID: String) async {
+    /// Önce Gemini'nin doğal erkek sesini dener, olmazsa telefonun sesini kalınlaştırır.
+    /// Konuşma bitene veya durdurulana kadar bekler.
+    func speak(_ text: String) async {
         stop()
         let clean = text.replacingOccurrences(of: "[*_#`]", with: "", options: .regularExpression)
-        guard !clean.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return }
+        let current = UUID()
+        token = current
+        let settings = AppSettings.shared
+        if settings.naturalVoice, let key = settings.apiKey {
+            do {
+                let wav = try await GeminiVoice.synthesize(clean, voice: settings.geminiVoice, key: key)
+                guard token == current else { return }
+                if await play(wav) {
+                    lastSource = "Gemini · \(settings.geminiVoice)"
+                    return
+                }
+            } catch {
+                lastSource = "Telefon sesi (Gemini sesi alınamadı: \(error.localizedDescription))"
+            }
+            guard token == current else { return }
+        } else {
+            lastSource = "Telefon sesi"
+        }
+        await speakWithSystem(clean, voiceID: settings.voiceID)
+    }
+
+    private func play(_ data: Data) async -> Bool {
         try? AudioSession.activate()
-        let utterance = AVSpeechUtterance(string: clean)
-        utterance.voice = AVSpeechSynthesisVoice(identifier: voiceID)
+        guard let player = try? AVAudioPlayer(data: data) else { return false }
+        player.delegate = self
+        self.player = player
+        guard player.play() else { return false }
+        await withCheckedContinuation { continuation in
+            waiting = (ObjectIdentifier(player), continuation)
+        }
+        return true
+    }
+
+    private func speakWithSystem(_ text: String, voiceID: String) async {
+        try? AudioSession.activate()
+        let utterance = AVSpeechUtterance(string: text)
+        let voice = AVSpeechSynthesisVoice(identifier: voiceID)
             ?? Self.turkishVoices.first
             ?? AVSpeechSynthesisVoice(language: "tr-TR")
+        utterance.voice = voice
+        // Türkçede yerleşik ses çoğunlukla kadın sesidir; kalınlaştırıp ağırlaştırınca erkeksi duyulur.
+        if voice?.gender != .male {
+            utterance.pitchMultiplier = 0.68
+            utterance.rate = AVSpeechUtteranceDefaultSpeechRate * 0.92
+        }
         await withCheckedContinuation { continuation in
             waiting = (ObjectIdentifier(utterance), continuation)
             synthesizer.speak(utterance)
@@ -251,7 +297,10 @@ final class SpeechOutput: NSObject, AVSpeechSynthesizerDelegate {
     }
 
     func stop() {
+        token = UUID()
         synthesizer.stopSpeaking(at: .immediate)
+        player?.stop()
+        player = nil
         let pending = waiting
         waiting = nil
         pending?.continuation.resume()
@@ -271,5 +320,102 @@ final class SpeechOutput: NSObject, AVSpeechSynthesizerDelegate {
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
         let id = ObjectIdentifier(utterance)
         Task { @MainActor in self.finished(id) }
+    }
+
+    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        let id = ObjectIdentifier(player)
+        Task { @MainActor in self.finished(id) }
+    }
+
+    nonisolated func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {
+        let id = ObjectIdentifier(player)
+        Task { @MainActor in self.finished(id) }
+    }
+}
+
+/// Gemini'nin metinden sese modelleri. Yanıt biçimi değişse de sesi bulur.
+enum GeminiVoice {
+    static let voices = ["Charon", "Orus", "Iapetus", "Algenib", "Rasalgethi", "Alnilam"]
+    private static let models = ["gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts", "gemini-3.1-flash-tts-preview"]
+    private static let style = "Sakin, ölçülü, resmi ve kendinden emin; zarif bir uşak gibi, hafif esprili. Türkçe."
+    /// Kota dolunca bir süre denenmez; her yanıtta beklememek için.
+    @MainActor private static var pausedUntil = Date.distantPast
+
+    @MainActor
+    static func synthesize(_ text: String, voice: String, key: String) async throws -> Data {
+        guard Date() > pausedUntil else { throw JarvisError("ücretsiz ses sınırı doldu") }
+        let base = "https://generativelanguage.googleapis.com/v1beta"
+        var problem = "ses modeli bulunamadı"
+        for model in models {
+            let interaction: JSON = [
+                "model": model,
+                "input": [["type": "user_input", "content": [[
+                    "type": "text", "text": text,
+                    "annotations": [["type": "speech_metadata", "style": style]]
+                ]]]],
+                "response_format": ["type": "audio"],
+                "generation_config": ["speech_config": [["voice": voice]]]
+            ]
+            let classic: JSON = [
+                "contents": [["parts": [["text": "\(style) Şunu oku: \(text)"]]]],
+                "generationConfig": [
+                    "responseModalities": ["AUDIO"],
+                    "speechConfig": ["voiceConfig": ["prebuiltVoiceConfig": ["voiceName": voice]]]
+                ]
+            ]
+            for (address, body) in [("\(base)/interactions", interaction), ("\(base)/models/\(model):generateContent", classic)] {
+                guard let url = URL(string: address) else { continue }
+                var request = URLRequest(url: url, timeoutInterval: 25)
+                request.httpMethod = "POST"
+                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                request.setValue(key, forHTTPHeaderField: "x-goog-api-key")
+                request.httpBody = try JSONSerialization.data(withJSONObject: body)
+                let (data, response) = try await URLSession.shared.data(for: request)
+                let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                if status == 200, let json = try? JSONSerialization.jsonObject(with: data),
+                   let (base64, mime) = findAudio(in: json), let audio = Data(base64Encoded: base64) {
+                    return wav(audio, mime: mime)
+                }
+                if status == 429 {
+                    pausedUntil = Date().addingTimeInterval(600)
+                    throw JarvisError("ücretsiz ses sınırı doldu")
+                }
+                if status == 401 || status == 403 { throw JarvisError("anahtar ses modeline erişemiyor") }
+                problem = "kod \(status)"
+            }
+        }
+        pausedUntil = Date().addingTimeInterval(600)
+        throw JarvisError(problem)
+    }
+
+    /// JSON içinde base64 ses verisini arar: {"type":"audio","data":…} veya {"inlineData":{"mimeType","data"}}.
+    static func findAudio(in value: Any) -> (String, String)? {
+        if let dict = value as? JSON {
+            if let inline = (dict["inlineData"] ?? dict["inline_data"]) as? JSON, let data = inline["data"] as? String {
+                return (data, (inline["mimeType"] ?? inline["mime_type"]) as? String ?? "")
+            }
+            if dict["type"] as? String == "audio", let data = dict["data"] as? String {
+                return (data, (dict["mime_type"] ?? dict["mimeType"]) as? String ?? "")
+            }
+            for item in dict.values { if let found = findAudio(in: item) { return found } }
+        } else if let list = value as? [Any] {
+            for item in list { if let found = findAudio(in: item) { return found } }
+        }
+        return nil
+    }
+
+    /// Başlıksız 16 bit PCM gelirse WAV başlığı ekler.
+    static func wav(_ audio: Data, mime: String) -> Data {
+        if audio.prefix(4) == Data("RIFF".utf8) { return audio }
+        let rate = UInt32(mime.range(of: "rate=(\\d+)", options: .regularExpression)
+            .flatMap { Int(mime[$0].dropFirst(5)) } ?? 24_000)
+        var data = Data()
+        func add<T: FixedWidthInteger>(_ value: T) { withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) } }
+        data.append(contentsOf: Array("RIFF".utf8)); add(UInt32(36 + audio.count))
+        data.append(contentsOf: Array("WAVEfmt ".utf8)); add(UInt32(16))
+        add(UInt16(1)); add(UInt16(1)); add(rate); add(rate * 2); add(UInt16(2)); add(UInt16(16))
+        data.append(contentsOf: Array("data".utf8)); add(UInt32(audio.count))
+        data.append(audio)
+        return data
     }
 }

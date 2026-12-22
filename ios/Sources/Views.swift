@@ -1,8 +1,12 @@
 import AVFoundation
 import SwiftUI
 
-private let accent = Color(red: 1.0, green: 0.62, blue: 0.26)
-private let backdrop = Color(red: 0.05, green: 0.06, blue: 0.09)
+// Hologram teması
+let hudCyan = Color(red: 0.25, green: 0.85, blue: 1.0)
+let hudAmber = Color(red: 1.0, green: 0.70, blue: 0.25)
+private let accent = hudCyan
+private let backdrop = Color(red: 0.01, green: 0.03, blue: 0.06)
+private let mono = Font.system(.caption, design: .monospaced)
 
 struct MainView: View {
     @EnvironmentObject private var jarvis: Assistant
@@ -22,27 +26,30 @@ struct MainView: View {
 
     var body: some View {
         NavigationView {
-            VStack(spacing: 12) {
+            VStack(spacing: 10) {
+                Readouts(link: link)
                 conversation
                 if !typing {
                     Button { jarvis.micTapped() } label: {
-                        Orb(phase: jarvis.phase, level: CGFloat(jarvis.level))
-                            .frame(width: 170, height: 170)
+                        HUD(phase: jarvis.phase, level: CGFloat(jarvis.level))
+                            .frame(width: 230, height: 230)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(jarvis.phase == .idle ? "Konuş" : "Durdur")
-                    Text(status).font(.subheadline).foregroundStyle(.secondary)
-                    Text("Bilgisayar: \(link.isPaired ? link.status : "eşleştirilmedi")")
-                        .font(.caption).foregroundStyle(.secondary)
+                    Text(status.uppercased(with: Locale(identifier: "tr_TR")))
+                        .font(mono).tracking(2)
+                        .foregroundColor(jarvis.phase == .thinking ? hudAmber : hudCyan.opacity(0.8))
                 }
                 inputBar
             }
             .padding(.horizontal)
             .padding(.bottom, 8)
-            .background(backdrop.ignoresSafeArea())
-            .navigationTitle("Jarvis")
+            .background(HUDBackground().ignoresSafeArea())
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Text("J A R V I S").font(.system(.headline, design: .monospaced)).foregroundColor(hudCyan)
+                }
                 ToolbarItem(placement: .navigationBarLeading) {
                     IconButton(title: "Notlar", icon: "note.text") { showNotes = true }
                 }
@@ -69,7 +76,11 @@ struct MainView: View {
         .navigationViewStyle(.stack)
         .alert("Eşleştirme kodu geçersiz", isPresented: $pairingFailed) { Button("Tamam") {} }
         .tint(accent)
-        .onAppear { if !settings.hasAPIKey { showSettings = true } }
+        .onAppear {
+            UIDevice.current.isBatteryMonitoringEnabled = true
+            if !settings.hasAPIKey { showSettings = true }
+            jarvis.appBecameActive()
+        }
         .onOpenURL { url in
             if url.host == "dinle" { jarvis.requestListening() }
             if url.host == "esles" {
@@ -97,28 +108,29 @@ struct MainView: View {
 
     private var status: String {
         switch jarvis.phase {
-        case .idle: return jarvis.waitingForWakeWord ? "\"Hey Jarvis\" de ya da dokun" : "Konuşmak için dokun"
-        case .listening: return "Dinliyorum…"
-        case .thinking: return "Düşünüyorum…"
-        case .speaking: return "Susturmak için dokun"
+        case .idle: return jarvis.waitingForWakeWord ? "\"Hey Jarvis\" deyin ya da dokunun" : "Emrinizdeyim · dokunun"
+        case .listening: return "Dinliyorum"
+        case .thinking: return "İşleniyor"
+        case .speaking: return "Susturmak için dokunun"
         }
     }
 
     private var conversation: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(spacing: 10) {
+                LazyVStack(alignment: .leading, spacing: 8) {
                     if jarvis.messages.isEmpty && jarvis.partial.isEmpty {
-                        Text(settings.userName.isEmpty ? "Nasıl yardımcı olayım?" : "Merhaba \(settings.userName), nasıl yardımcı olayım?")
-                            .font(.title2.weight(.semibold))
-                            .multilineTextAlignment(.center)
-                            .padding(.top, 60)
+                        Text(settings.userName.isEmpty ? "Emrinizdeyim efendim." : "Emrinizdeyim, \(settings.userName) efendim.")
+                            .font(.system(.title3, design: .monospaced))
+                            .foregroundColor(hudCyan)
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 30)
                     }
-                    ForEach(jarvis.messages) { Bubble(role: $0.role, text: $0.text) }
-                    if !jarvis.partial.isEmpty { Bubble(role: .user, text: jarvis.partial).opacity(0.6) }
+                    ForEach(jarvis.messages) { Panel(role: $0.role, text: $0.text) }
+                    if !jarvis.partial.isEmpty { Panel(role: .user, text: jarvis.partial).opacity(0.6) }
                     Color.clear.frame(height: 1).id("son")
                 }
-                .padding(.vertical)
+                .padding(.vertical, 4)
             }
             .onChange(of: jarvis.messages.count) { _ in withAnimation { proxy.scrollTo("son") } }
             .onChange(of: jarvis.partial) { _ in proxy.scrollTo("son") }
@@ -127,13 +139,15 @@ struct MainView: View {
 
     private var inputBar: some View {
         HStack {
-            TextField("Ya da yaz…", text: $draft)
+            TextField("Komut yazın…", text: $draft)
+                .font(.system(.body, design: .monospaced))
                 .submitLabel(.send)
                 .onSubmit { submit() }
                 .focused($typing)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
-                .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 20))
+                .background(hudCyan.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(hudCyan.opacity(0.35), lineWidth: 1))
             Button { submit() } label: {
                 Image(systemName: "arrow.up.circle.fill").font(.system(size: 34))
             }
@@ -153,92 +167,211 @@ private struct IconButton: View {
     }
 }
 
-private struct Bubble: View {
+/// Üst kısımdaki durum göstergeleri: saat, tarih, pil, bilgisayar bağlantısı.
+private struct Readouts: View {
+    @ObservedObject var link: PCLink
+
+    var body: some View {
+        TimelineView(.periodic(from: Date(), by: 1)) { timeline in
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("SİSTEM · ÇEVRİMİÇİ").foregroundColor(hudCyan)
+                    Text(Self.format(timeline.date, "d MMM yyyy · EEE").uppercased(with: Locale(identifier: "tr_TR")))
+                }
+                Spacer()
+                Text(Self.format(timeline.date, "HH:mm:ss"))
+                    .font(.system(.title3, design: .monospaced)).foregroundColor(hudCyan)
+                Spacer()
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(battery)
+                    HStack(spacing: 4) {
+                        Circle().fill(pcColor).frame(width: 6, height: 6)
+                        Text(link.isPaired ? (link.status.hasPrefix("Bağlı") ? "PC BAĞLI" : "PC BEKLİYOR") : "PC YOK")
+                    }
+                }
+            }
+            .font(mono)
+            .foregroundColor(hudCyan.opacity(0.6))
+        }
+    }
+
+    private var battery: String {
+        let level = UIDevice.current.batteryLevel
+        return level < 0 ? "GÜÇ · --" : "GÜÇ · %\(Int(level * 100))"
+    }
+
+    private var pcColor: Color {
+        guard link.isPaired else { return .gray }
+        return link.status.hasPrefix("Bağlı") ? .green : hudAmber
+    }
+
+    private static func format(_ date: Date, _ pattern: String) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "tr_TR")
+        formatter.dateFormat = pattern
+        return formatter.string(from: date)
+    }
+}
+
+private struct Panel: View {
     let role: ChatMessage.Role
     let text: String
 
     var body: some View {
-        HStack {
-            if role == .user { Spacer(minLength: 40) }
-            Text(text)
-                .textSelection(.enabled)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .background(fill, in: RoundedRectangle(cornerRadius: 18))
-            if role != .user { Spacer(minLength: 40) }
+        HStack(alignment: .top, spacing: 8) {
+            Rectangle().fill(color).frame(width: 2)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(label).font(.system(.caption2, design: .monospaced)).tracking(2).foregroundColor(color)
+                Text(text).textSelection(.enabled).foregroundColor(.white.opacity(0.92))
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 6)
+        .padding(.trailing, 8)
+        .background(color.opacity(0.06))
+    }
+
+    private var label: String {
+        switch role {
+        case .user: return "SİZ"
+        case .jarvis: return "JARVIS"
+        case .error: return "UYARI"
         }
     }
 
-    private var fill: Color {
+    private var color: Color {
         switch role {
-        case .user: return accent.opacity(0.28)
-        case .jarvis: return .white.opacity(0.08)
-        case .error: return .red.opacity(0.28)
+        case .user: return hudAmber
+        case .jarvis: return hudCyan
+        case .error: return .red
         }
     }
 }
 
-/// Dalgalanan ses küresi: dinlerken sese, diğer durumlarda ritme göre hareket eder.
-private struct Orb: View {
+/// Izgara ve köşe kararması: bir kez çizilir.
+private struct HUDBackground: View {
+    var body: some View {
+        ZStack {
+            backdrop
+            Canvas { context, size in
+                var grid = Path()
+                let step: CGFloat = 26
+                var x: CGFloat = 0
+                while x < size.width { grid.move(to: CGPoint(x: x, y: 0)); grid.addLine(to: CGPoint(x: x, y: size.height)); x += step }
+                var y: CGFloat = 0
+                while y < size.height { grid.move(to: CGPoint(x: 0, y: y)); grid.addLine(to: CGPoint(x: size.width, y: y)); y += step }
+                context.stroke(grid, with: .color(hudCyan.opacity(0.05)), lineWidth: 0.5)
+            }
+            RadialGradient(colors: [hudCyan.opacity(0.10), .clear], center: .center, startRadius: 10, endRadius: 420)
+        }
+    }
+}
+
+/// Dönen halkalı hologram göstergesi. Dinlerken sese, düşünürken taramaya, konuşurken nabza göre hareket eder.
+struct HUD: View {
     let phase: Assistant.Phase
     let level: CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion)) { timeline in
-            let time = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3600)
+            let t = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3600)
             Canvas { context, size in
-                let center = CGPoint(x: size.width / 2, y: size.height / 2)
-                let base = size.width * 0.30
-                for layer in 0..<4 {
-                    let l = Double(layer)
-                    var path = Path()
-                    for step in 0...90 {
-                        let angle: Double = Double(step) / 90 * 2 * Double.pi
-                        let wave: Double = sin(angle * (3 + l) + time * speed * (1 + l * 0.25))
-                        let radius: CGFloat = base + CGFloat(l) * 6 + CGFloat(wave) * amplitude
-                        let point = CGPoint(x: center.x + CGFloat(cos(angle)) * radius,
-                                            y: center.y + CGFloat(sin(angle)) * radius)
-                        if step == 0 { path.move(to: point) } else { path.addLine(to: point) }
-                    }
-                    path.closeSubpath()
-                    if layer == 0 { context.fill(path, with: .color(color.opacity(0.25))) }
-                    context.stroke(path, with: .color(color.opacity(0.95 - l * 0.22)), lineWidth: 2)
-                }
+                draw(&context, size: size, t: t)
             }
+            .overlay(
+                VStack(spacing: 2) {
+                    Text("JARVIS").font(.system(size: 17, weight: .semibold, design: .monospaced)).tracking(4)
+                    Text(code).font(.system(size: 9, design: .monospaced)).tracking(2).opacity(0.7)
+                }
+                .foregroundColor(.white)
+            )
         }
         .contentShape(Circle())
     }
 
-    private var amplitude: CGFloat {
+    private var code: String {
         switch phase {
-        case .idle: return 2
-        case .listening: return 3 + level * 14
-        case .thinking: return 4
-        case .speaking: return 8
+        case .idle: return "HAZIR"
+        case .listening: return "SES GİRİŞİ"
+        case .thinking: return "ANALİZ"
+        case .speaking: return "YANIT"
         }
     }
 
-    private var speed: Double {
-        switch phase {
-        case .idle: return 0.8
-        case .listening: return 2
-        case .thinking: return 5
-        case .speaking: return 3
-        }
+    private var color: Color { phase == .thinking ? hudAmber : hudCyan }
+
+    private func arc(_ center: CGPoint, _ radius: CGFloat, from: Double, length: Double) -> Path {
+        var path = Path()
+        path.addArc(center: center, radius: radius, startAngle: .degrees(from), endAngle: .degrees(from + length), clockwise: false)
+        return path
     }
 
-    private var color: Color {
-        switch phase {
-        case .idle, .speaking: return accent
-        case .listening: return Color(red: 0.35, green: 0.85, blue: 0.62)
-        case .thinking: return Color(red: 0.72, green: 0.60, blue: 1.0)
+    private func draw(_ context: inout GraphicsContext, size: CGSize, t: Double) {
+        let c = CGPoint(x: size.width / 2, y: size.height / 2)
+        let r = min(size.width, size.height) / 2
+        let busy = phase == .thinking ? 4.0 : 1.0
+        let pulse = phase == .speaking ? CGFloat(0.5 + 0.5 * sin(t * 9)) : 0
+        let voice: CGFloat = phase == .listening ? min(1, level) : pulse * 0.6
+
+        // 1. Dış ölçek: 120 çentik, yavaşça döner.
+        var ticks = Path()
+        let spin = t * 6 * busy
+        for i in 0..<120 {
+            let a = (Double(i) * 3 + spin) * .pi / 180
+            let long = i % 10 == 0
+            let inner = r * (long ? 0.88 : 0.92)
+            ticks.move(to: CGPoint(x: c.x + CGFloat(cos(a)) * inner, y: c.y + CGFloat(sin(a)) * inner))
+            ticks.addLine(to: CGPoint(x: c.x + CGFloat(cos(a)) * r * 0.97, y: c.y + CGFloat(sin(a)) * r * 0.97))
         }
+        context.stroke(ticks, with: .color(color.opacity(0.45)), lineWidth: 1)
+
+        // 2. Parçalı halka, ters yönde döner.
+        for k in 0..<3 {
+            let start = Double(k) * 120 - t * 22 * busy
+            context.stroke(arc(c, r * 0.83, from: start, length: 78), with: .color(color.opacity(0.9)), lineWidth: 3)
+            context.stroke(arc(c, r * 0.83, from: start + 84, length: 8), with: .color(color.opacity(0.5)), lineWidth: 3)
+        }
+
+        // 3. İnce tam çember ve kesik kesik iç halka.
+        context.stroke(Path(ellipseIn: CGRect(x: c.x - r * 0.76, y: c.y - r * 0.76, width: r * 1.52, height: r * 1.52)),
+                       with: .color(color.opacity(0.25)), lineWidth: 1)
+        for k in 0..<24 {
+            context.stroke(arc(c, r * 0.47, from: Double(k) * 15 + t * 30 * busy, length: 7), with: .color(color.opacity(0.55)), lineWidth: 2)
+        }
+
+        // 4. Ses çubukları.
+        var bars = Path()
+        for i in 0..<64 {
+            let a = Double(i) / 64 * 2 * .pi
+            let wave = CGFloat(0.5 + 0.5 * sin(a * 5 + t * 7) * sin(a * 3 - t * 4))
+            let length = r * (0.03 + (0.02 + voice * 0.16) * wave)
+            let inner = r * 0.53
+            bars.move(to: CGPoint(x: c.x + CGFloat(cos(a)) * inner, y: c.y + CGFloat(sin(a)) * inner))
+            bars.addLine(to: CGPoint(x: c.x + CGFloat(cos(a)) * (inner + length), y: c.y + CGFloat(sin(a)) * (inner + length)))
+        }
+        context.stroke(bars, with: .color(color.opacity(0.8)), lineWidth: 2)
+
+        // 5. Düşünürken tarama yayı.
+        if phase == .thinking {
+            let start = t * 260
+            context.stroke(arc(c, r * 0.66, from: start, length: 50), with: .color(hudAmber), lineWidth: 4)
+            context.stroke(arc(c, r * 0.66, from: start - 30, length: 30), with: .color(hudAmber.opacity(0.35)), lineWidth: 4)
+        }
+
+        // 6. Parlayan çekirdek.
+        let core = r * (0.36 + 0.04 * voice + 0.015 * CGFloat(sin(t * 2)))
+        let rect = CGRect(x: c.x - core, y: c.y - core, width: core * 2, height: core * 2)
+        context.fill(Path(ellipseIn: rect), with: .radialGradient(
+            Gradient(colors: [color.opacity(0.55), color.opacity(0.12), .clear]),
+            center: c, startRadius: 0, endRadius: core))
+        context.stroke(Path(ellipseIn: rect.insetBy(dx: r * 0.03, dy: r * 0.03)), with: .color(color.opacity(0.7)), lineWidth: 1.5)
     }
 }
 
 struct SettingsView: View {
     @EnvironmentObject private var settings: AppSettings
+    @EnvironmentObject private var jarvis: Assistant
     @EnvironmentObject private var link: PCLink
     @Environment(\.dismiss) private var dismiss
     @State private var key = ""
@@ -265,14 +398,23 @@ struct SettingsView: View {
 
                 Section {
                     TextField("Adın", text: $settings.userName)
-                    Picker("Ses", selection: $settings.voiceID) {
+                    Toggle("Doğal erkek sesi (Gemini)", isOn: $settings.naturalVoice)
+                    if settings.naturalVoice {
+                        Picker("Erkek sesi", selection: $settings.geminiVoice) {
+                            ForEach(GeminiVoice.voices, id: \.self) { Text($0).tag($0) }
+                        }
+                    }
+                    Picker("Yedek telefon sesi", selection: $settings.voiceID) {
                         Text("Otomatik").tag("")
                         ForEach(SpeechOutput.turkishVoices, id: \.identifier) { Text($0.name).tag($0.identifier) }
                     }
+                    Button("Sesi dene") { Assistant.shared.previewVoice() }
+                    if !jarvis.voiceNote.isEmpty { Text("Kullanılan: \(jarvis.voiceNote)").font(.footnote) }
+                    Toggle("Açılışta selamla", isOn: $settings.greet)
                     Toggle("Yanıttan sonra yeniden dinle", isOn: $settings.keepListening)
                     Toggle("\"Hey Jarvis\" deyince dinle", isOn: $settings.wakeWord)
                 } header: { Text("Sen ve ses") } footer: {
-                    Text("\"Hey Jarvis\" yalnızca Jarvis ekrandayken çalışır. Bu sırada mikrofon açıktır ve ses, yazıya çevrilmek için Apple'a gönderilebilir. Pil kullanımı artar.")
+                    Text("Doğal ses internet ister ve yanıtı 1-2 saniye geciktirir; ücretsiz sınır dolunca telefonun sesi kalınlaştırılarak kullanılır. \"Hey Jarvis\" yalnızca Jarvis ekrandayken çalışır. Bu sırada mikrofon açıktır ve ses, yazıya çevrilmek için Apple'a gönderilebilir. Pil kullanımı artar.")
                 }
 
                 Section {
